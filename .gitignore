@@ -1,1 +1,21 @@
+# Temporary files and logs
+*.log
+*.tmp
+
+# Build artifacts
+build/
+dist/
 Magisk*/
+
+# System specific files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+*.swp
+*.swo
+*.zip
+
+# User specific configs
+config.local.*

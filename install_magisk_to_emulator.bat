@@ -81,19 +81,41 @@ if "%ABI%"=="x86_64" (
     )
     adb push "%MAGISK_DIR%\lib\x86_64\libmagiskpolicy.so" /data/local/tmp/magisk_install/magiskpolicy
     adb push "%MAGISK_DIR%\lib\x86_64\libmagiskinit.so" /data/local/tmp/magisk_install/magiskinit
+    adb push "%MAGISK_DIR%\lib\x86_64\libmagiskboot.so" /data/local/tmp/magisk_install/magiskboot
 ) else if "%ABI%"=="x86" (
     adb push "%MAGISK_DIR%\lib\x86\libmagisk32.so" /data/local/tmp/magisk_install/magisk32
     adb push "%MAGISK_DIR%\lib\x86\libmagiskpolicy.so" /data/local/tmp/magisk_install/magiskpolicy
     adb push "%MAGISK_DIR%\lib\x86\libmagiskinit.so" /data/local/tmp/magisk_install/magiskinit
+    adb push "%MAGISK_DIR%\lib\x86\libmagiskboot.so" /data/local/tmp/magisk_install/magiskboot
 ) else (
     echo [警告] 未知架构 %ABI%，尝试使用 x86_64 文件
     adb push "%MAGISK_DIR%\lib\x86_64\libmagisk64.so" /data/local/tmp/magisk_install/magisk64
     adb push "%MAGISK_DIR%\lib\x86_64\libmagiskpolicy.so" /data/local/tmp/magisk_install/magiskpolicy
     adb push "%MAGISK_DIR%\lib\x86_64\libmagiskinit.so" /data/local/tmp/magisk_install/magiskinit
+    adb push "%MAGISK_DIR%\lib\x86_64\libmagiskboot.so" /data/local/tmp/magisk_install/magiskboot
 )
 
-:: 上传核心脚本和资源
+:: 上传核心脚本和资源（关键缺失组件！）
 adb push "%MAGISK_DIR%\assets\util_functions.sh" /data/local/tmp/magisk_install/
+adb push "%MAGISK_DIR%\assets\boot_patch.sh" /data/local/tmp/magisk_install/
+adb push "%MAGISK_DIR%\assets\addon.d.sh" /data/local/tmp/magisk_install/
+adb push "%MAGISK_DIR%\assets\uninstaller.sh" /data/local/tmp/magisk_install/
+adb push "%MAGISK_DIR%\assets\module_installer.sh" /data/local/tmp/magisk_install/
+
+:: 上传busybox（关键！）
+if "%ABI%"=="x86_64" (
+    adb push "%MAGISK_DIR%\lib\x86_64\libbusybox.so" /data/local/tmp/magisk_install/busybox
+) else (
+    adb push "%MAGISK_DIR%\lib\x86\libbusybox.so" /data/local/tmp/magisk_install/busybox
+)
+
+:: 上传chromeos文件夹（重要组件！）
+echo [信息] 上传 ChromeOS 支持文件...
+adb shell "mkdir -p /data/local/tmp/magisk_install/chromeos"
+adb push "%MAGISK_DIR%\assets\chromeos\futility" /data/local/tmp/magisk_install/chromeos/
+adb push "%MAGISK_DIR%\assets\chromeos\kernel.keyblock" /data/local/tmp/magisk_install/chromeos/
+adb push "%MAGISK_DIR%\assets\chromeos\kernel_data_key.vbprivk" /data/local/tmp/magisk_install/chromeos/
+
 adb push "%APK_FILE%" /data/local/tmp/magisk_install/stub.apk
 
 :: 上传安装脚本
@@ -106,9 +128,18 @@ adb shell "chmod 755 /data/local/tmp/magisk_install/magisk64"
 adb shell "chmod 755 /data/local/tmp/magisk_install/magisk32" 2>nul
 adb shell "chmod 755 /data/local/tmp/magisk_install/magiskpolicy"
 adb shell "chmod 755 /data/local/tmp/magisk_install/magiskinit"
+adb shell "chmod 755 /data/local/tmp/magisk_install/magiskboot"
+adb shell "chmod 755 /data/local/tmp/magisk_install/busybox"
 adb shell "chmod 755 /data/local/tmp/magisk_install/install_system.sh"
 adb shell "chmod 644 /data/local/tmp/magisk_install/util_functions.sh"
+adb shell "chmod 644 /data/local/tmp/magisk_install/boot_patch.sh"
+adb shell "chmod 644 /data/local/tmp/magisk_install/addon.d.sh"
+adb shell "chmod 644 /data/local/tmp/magisk_install/uninstaller.sh"
+adb shell "chmod 644 /data/local/tmp/magisk_install/module_installer.sh"
 adb shell "chmod 644 /data/local/tmp/magisk_install/stub.apk"
+adb shell "chmod 755 /data/local/tmp/magisk_install/chromeos/futility"
+adb shell "chmod 644 /data/local/tmp/magisk_install/chromeos/kernel.keyblock"
+adb shell "chmod 644 /data/local/tmp/magisk_install/chromeos/kernel_data_key.vbprivk"
 
 :: 执行安装脚本
 echo [信息] 执行系统模式安装...

@@ -229,13 +229,10 @@ else
     echo "  ⚠ SELinux policy file not found, skipping patch"
 fi
 
-# 添加init启动脚本
+# 添加init启动脚本（使用bootanim.rc劫持方法）
 echo "- Add init boot script"
 INIT_RC_DIR="/system/etc/init"
 mkdir -p "$INIT_RC_DIR" 2>/dev/null
-
-# 创建magisk.rc启动脚本（基于原始Magisk代码）
-MAGISK_RC="$INIT_RC_DIR/magisk.rc"
 
 # 确定架构相关变量
 if [ "$ABI" = "x86_64" ]; then
@@ -247,7 +244,26 @@ fi
 # 设定临时目录
 MAGISKTMP="/sbin"
 
-cat > "$MAGISK_RC" << INITRC_EOF
+# 使用bootanim.rc劫持方法（基于原始代码第582-584行）
+BOOTANIM_RC="$INIT_RC_DIR/bootanim.rc"
+
+# 创建/备份bootanim.rc
+if [ ! -f "$BOOTANIM_RC" ]; then
+    echo "service bootanim /system/bin/bootanimation" > "$BOOTANIM_RC"
+    echo "    class core animation" >> "$BOOTANIM_RC"
+    echo "    user graphics" >> "$BOOTANIM_RC"
+    echo "    group graphics audio" >> "$BOOTANIM_RC"
+    echo "    disabled" >> "$BOOTANIM_RC"
+    echo "    oneshot" >> "$BOOTANIM_RC"
+    echo "    writepid /dev/stune/top-app/tasks" >> "$BOOTANIM_RC"
+fi
+
+# 备份原始bootanim.rc
+cp "$BOOTANIM_RC" "$BOOTANIM_RC.bak" 2>/dev/null
+
+# 将Magisk启动脚本添加到bootanim.rc（关键修复！）
+cat >> "$BOOTANIM_RC" << INITRC_EOF
+
 # Magisk Delta System Mode Init Script
 
 on post-fs-data
@@ -297,8 +313,9 @@ on property:init.svc.zygote=stopped
     exec u:r:magisk:s0 root root -- $MAGISKTMP/magisk --zygote-restart
 INITRC_EOF
 
-chmod 644 "$MAGISK_RC"
-echo "  ✓ Init script created: $MAGISK_RC"
+chmod 644 "$BOOTANIM_RC"
+echo "  ✓ Magisk init script added to bootanim.rc"
+MAGISK_RC="$BOOTANIM_RC"  # 更新变量以保持兼容性
 
 # 复制stub.apk到系统目录（关键！）
 echo "- Copy stub.apk for manager extraction"
@@ -322,23 +339,64 @@ mkdir -p /data/adb/service.d 2>/dev/null
 chmod 755 /data/adb
 chmod 755 /data/adb/magisk /data/adb/modules /data/adb/post-fs-data.d /data/adb/service.d
 
-# 复制util_functions.sh到数据目录（关键！）
-echo "- Copy util_functions.sh to data directory"
-if [ -f "util_functions.sh" ]; then
-    if cp util_functions.sh "/data/adb/magisk/util_functions.sh" 2>/dev/null; then
-        echo "  ✓ util_functions.sh copied to /data/adb/magisk/"
-        chmod 644 "/data/adb/magisk/util_functions.sh"
-    else
-        echo "  ⚠ util_functions.sh copy failed"
-        # 创建最小版本信息文件作为备用
-        echo "MAGISK_VER=1327b58c-delta" > "/data/adb/magisk/util_functions.sh"
-        echo "MAGISK_VER_CODE=25201" >> "/data/adb/magisk/util_functions.sh"
+# 实现fix_env功能 - 设置完整Magisk环境（关键！）
+echo "- Setup Magisk environment (fix_env equivalent)"
+
+# 设置变量（基于原始代码）
+NVBASE="/data/adb"
+MAGISKBIN="$NVBASE/magisk"
+
+# 清理并创建MAGISKBIN目录
+rm -rf "$MAGISKBIN"/* 2>/dev/null
+mkdir -p "$MAGISKBIN" 2>/dev/null
+chmod 700 "$NVBASE"
+
+# 复制所有必需文件到MAGISKBIN（基于updater-script第75行）
+echo "- Copy all required files to $MAGISKBIN"
+
+# 复制二进制文件
+for binary in magisk64 magisk32 magiskpolicy magiskinit magiskboot busybox; do
+    if [ -f "$binary" ]; then
+        if cp "$binary" "$MAGISKBIN/$binary" 2>/dev/null; then
+            echo "  ✓ $binary copied to MAGISKBIN"
+        else
+            echo "  ⚠ Failed to copy $binary to MAGISKBIN"
+        fi
     fi
-else
-    # 创建最小版本信息文件作为备用
-    echo "MAGISK_VER=1327b58c-delta" > "/data/adb/magisk/util_functions.sh"
-    echo "MAGISK_VER_CODE=25201" >> "/data/adb/magisk/util_functions.sh"
+done
+
+# 复制脚本文件（COMMONDIR内容）
+for script in util_functions.sh boot_patch.sh addon.d.sh uninstaller.sh module_installer.sh; do
+    if [ -f "$script" ]; then
+        if cp "$script" "$MAGISKBIN/$script" 2>/dev/null; then
+            echo "  ✓ $script copied to MAGISKBIN"
+        else
+            echo "  ⚠ Failed to copy $script to MAGISKBIN"
+        fi
+    fi
+done
+
+# 复制stub.apk
+if [ -f "stub.apk" ]; then
+    cp stub.apk "$MAGISKBIN/stub.apk" 2>/dev/null
+    echo "  ✓ stub.apk copied to MAGISKBIN"
 fi
+
+# 复制chromeos目录（重要！基于updater-script第60行）
+if [ -d "chromeos" ]; then
+    if cp -r chromeos "$MAGISKBIN/" 2>/dev/null; then
+        echo "  ✓ chromeos directory copied to MAGISKBIN"
+        chmod -R 755 "$MAGISKBIN/chromeos"
+    else
+        echo "  ⚠ Failed to copy chromeos directory"
+    fi
+fi
+
+# 设置MAGISKBIN权限
+chmod -R 755 "$MAGISKBIN"
+chown -R 0:0 "$MAGISKBIN" 2>/dev/null
+
+echo "  ✓ Magisk environment setup completed"
 
 # 检查安装完整性
 echo "- Final installation check"
@@ -371,11 +429,39 @@ for dir in "/data/adb/magisk" "/data/adb/modules"; do
     fi
 done
 
-# 验证关键数据文件
-if [ -f "/data/adb/magisk/util_functions.sh" ]; then
-    echo "  ✓ Found: /data/adb/magisk/util_functions.sh"
+# 验证MAGISKBIN环境（关键！）
+echo "- Verify MAGISKBIN environment"
+MAGISKBIN="/data/adb/magisk"
+
+# 验证关键的MAGISKBIN文件（基于env_check函数要求）
+for file in util_functions.sh busybox boot_patch.sh magiskboot; do
+    if [ -f "$MAGISKBIN/$file" ]; then
+        echo "  ✓ Found: $MAGISKBIN/$file"
+    else
+        echo "  ⚠ Missing: $MAGISKBIN/$file"
+        INSTALL_SUCCESS=false
+    fi
+done
+
+# 验证二进制文件在MAGISKBIN中
+for binary in magisk64 magiskpolicy magiskinit magiskboot; do
+    if [ -f "$MAGISKBIN/$binary" ] && [ -x "$MAGISKBIN/$binary" ]; then
+        echo "  ✓ Found executable: $MAGISKBIN/$binary"
+    else
+        echo "  ⚠ Missing or not executable: $MAGISKBIN/$binary"
+    fi
+done
+
+# 验证chromeos目录
+if [ -d "$MAGISKBIN/chromeos" ]; then
+    echo "  ✓ Found: $MAGISKBIN/chromeos directory"
+    if [ -x "$MAGISKBIN/chromeos/futility" ]; then
+        echo "  ✓ ChromeOS futility tool is executable"
+    else
+        echo "  ⚠ ChromeOS futility tool not executable"
+    fi
 else
-    echo "  ⚠ util_functions.sh not found in data directory"
+    echo "  ⚠ Missing: $MAGISKBIN/chromeos directory"
 fi
 
 if [ "$INSTALL_SUCCESS" = true ]; then
@@ -386,8 +472,10 @@ if [ "$INSTALL_SUCCESS" = true ]; then
     echo "   • Installation type: System Mode"
     echo "   • Binary location: $MAGISKSYSTEMDIR"
     echo "   • Config file: $MAGISKSYSTEMDIR/config"
-    echo "   • Init script: $MAGISK_RC"
+    echo "   • Init script: $MAGISK_RC (bootanim.rc hijack)"
+    echo "   • MAGISKBIN directory: /data/adb/magisk"
     echo "   • Data directory: /data/adb"
+    echo "   • Environment: Complete with busybox + magiskboot + all scripts + chromeos"
     echo ""
     echo "🔄 Please reboot your device to complete installation"
     
